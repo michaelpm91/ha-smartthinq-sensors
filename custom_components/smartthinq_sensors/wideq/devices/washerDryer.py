@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime, timezone
 from enum import IntEnum
 import json
 import logging
@@ -142,6 +142,7 @@ class WMDevice(Device):
         self._initial_bit_start: bool = False
         self._current_energy_wh: int | None = None
         self._energy_supported: bool = True
+        self._last_energy_poll: datetime | None = None
 
     @cached_property
     def _state_power_off(self):
@@ -873,33 +874,38 @@ class WMDevice(Device):
         )
         return total_wh
 
-    async def _get_device_info(self):
-        """Fetch energy data for ThinQ V1 devices (called by additional poll)."""
-        self._current_energy_wh = await self.get_energy_history()
+    async def _maybe_fetch_energy(self):
+        """Fetch energy data if the poll interval has elapsed.
 
-    async def _get_device_info_v2(self):
-        """Fetch energy data for ThinQ V2 devices (called by additional poll)."""
+        Called directly from poll() so it runs regardless of whether the
+        device snapshot succeeds (avoids relying on _additional_poll).
+        Only the primary device (not sub_key devices) makes the API call;
+        sub_key devices read from _current_energy_wh set by the primary.
+        """
+        if self._sub_key:
+            return
+        now = datetime.now(timezone.utc)
+        if self._last_energy_poll is not None:
+            elapsed = (now - self._last_energy_poll).total_seconds()
+            if elapsed < ENERGY_POLL_INTERVAL:
+                return
+        self._last_energy_poll = now
         self._current_energy_wh = await self.get_energy_history()
 
     async def poll(self) -> WMStatus | None:
         """Poll the device's current state."""
 
+        # Fetch energy independently of whether the device snapshot succeeds.
+        await self._maybe_fetch_energy()
+
         if not self._sub_key or not self._should_poll:
-            res = await self._device_poll(
-                self._sub_device or WM_ROOT_DATA,
-                additional_poll_interval_v1=ENERGY_POLL_INTERVAL,
-                additional_poll_interval_v2=ENERGY_POLL_INTERVAL,
-            )
-            # Inject energy before sharing the dict with the sub-key device
-            # so both WashTower sub-entities see the same value.
+            res = await self._device_poll(self._sub_device or WM_ROOT_DATA)
             if res and self._current_energy_wh is not None:
                 res[STATE_ENERGY_USAGE] = self._current_energy_wh
             if self._subkey_device and self._should_poll:
                 self._subkey_device.update_internal_state(res)
         else:
             res = self._internal_state
-            # For V2 sub-key devices (WashTower) that poll independently,
-            # inject energy into their own result dict as well.
             if res is not None and self._current_energy_wh is not None:
                 res[STATE_ENERGY_USAGE] = self._current_energy_wh
 

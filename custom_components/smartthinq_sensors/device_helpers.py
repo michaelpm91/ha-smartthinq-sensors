@@ -225,9 +225,23 @@ class LGEWashDevice(LGEBaseDevice):
 
     @property
     def energy_usage(self):
-        """Return today's energy usage in Wh."""
+        """Return Wh used so far in the current cycle."""
         if self._api.state:
             return self._api.state.device_features.get(WashDeviceFeatures.ENERGY_USAGE)
+        return None
+
+    @property
+    def accumulated_energy(self):
+        """Return lifetime total energy in Wh."""
+        if self._api.state:
+            return self._api.state.device_features.get(WashDeviceFeatures.ACCUMULATED_ENERGY)
+        return None
+
+    @property
+    def course_power(self):
+        """Return current power draw in W."""
+        if self._api.state:
+            return self._api.state.device_features.get(WashDeviceFeatures.COURSE_POWER)
         return None
 
     @property

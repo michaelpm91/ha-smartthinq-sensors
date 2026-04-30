@@ -128,6 +128,8 @@ class WashDeviceFeatures(StrEnum):
     DRYLEVEL = "dry_level"
     DUALZONE = "dual_zone"
     ECOHYBRID = "eco_hybrid"
+    ACCUMULATED_ENERGY = "accumulated_energy"
+    COURSE_POWER = "course_power"
     ENERGYSAVER = "energy_saver"
     ENERGY_USAGE = "energy_usage"
     ERROR_MSG = "error_message"

@@ -866,11 +866,19 @@ class WMDevice(Device):
             return None
 
         _LOGGER.debug("Laundry energy history raw result: %s", result)
-        records = result if isinstance(result, list) else [result]
+        # Result is a dict with an 'item' list of daily records.
+        # Top-level periodicEnergyData is always 0; actual values are in items.
+        if isinstance(result, dict):
+            items = result.get("item", [])
+        elif isinstance(result, list):
+            items = result
+        else:
+            return None
+        today = date.today().strftime("%Y-%m-%d")
         total_wh = sum(
             int(rec.get("periodicEnergyData", 0))
-            for rec in records
-            if isinstance(rec, dict)
+            for rec in items
+            if isinstance(rec, dict) and rec.get("usedDate") == today
         )
         return total_wh
 

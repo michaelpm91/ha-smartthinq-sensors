@@ -59,6 +59,9 @@ V2_APP_TYPE = "NUTS"
 V2_APP_VER = "5.0.1200"  # "3.0.1700"
 V2_THINQ_APP_VER = "LG ThinQ/5.0.12120"
 
+# Laundry energy history service (separate from the main ThinQ2 gateway)
+LAUNDRY_SVC_HOST = "aic-service.lgthinq.com:46030"
+
 # new
 V2_GATEWAY_URL = "https://route.lgthinq.com:46030/v1/service/application/gateway-uri"
 V2_GATEWAY_URI_KEY = "uris"
@@ -1437,6 +1440,32 @@ class Session:
     async def delete_permission(self, device_id):
         """Delete permission on V1 device after a control command."""
         await self.post("rti/delControlPermission", {"deviceId": device_id})
+
+    async def get_laundry_energy_history(
+        self,
+        device_id: str,
+        start_date: str,
+        end_date: str,
+    ) -> list | dict | None:
+        """Get laundry energy history from the LG energy service.
+
+        Returns the raw 'result' payload from the LG API, which may be a
+        list of daily records or a single record dict, depending on the
+        date range and device.  Each record contains 'periodicEnergyData'
+        (Wh) among other fields.
+        """
+        url = (
+            f"https://{LAUNDRY_SVC_HOST}/v1/service/laundry/{device_id}"
+            f"/energy-history?type=period&period=day"
+            f"&startDate={start_date}&endDate={end_date}"
+            f"&washerType=M&twinYn=N"
+        )
+        _LOGGER.debug("Fetching laundry energy history: %s", url)
+        return await self._auth.gateway.core.thinq2_get(
+            url,
+            self._auth.access_token,
+            self._auth.user_number,
+        )
 
 
 class ClientAsync:

@@ -21,6 +21,7 @@ from homeassistant.const import (
     PERCENTAGE,
     STATE_UNAVAILABLE,
     EntityCategory,
+    UnitOfEnergy,
     UnitOfPower,
     UnitOfTime,
 )
@@ -154,6 +155,13 @@ WASH_DEV_SENSORS: tuple[ThinQSensorEntityDescription, ...] = (
         name="Tub clean counter",
         icon=DEFAULT_ICON,
         entity_registry_enabled_default=False,
+    ),
+    ThinQSensorEntityDescription(
+        key=WashDeviceFeatures.ENERGY_USAGE,
+        name="Energy usage",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
     ),
     ThinQSensorEntityDescription(
         key=WashDeviceFeatures.HALFLOAD,

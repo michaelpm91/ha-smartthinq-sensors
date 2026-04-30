@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from copy import deepcopy
+from datetime import date
 from enum import IntEnum
 import json
 import logging
@@ -29,6 +30,14 @@ STATE_WM_ERROR_NO_ERROR = [
 
 WM_ROOT_DATA = "washerDryer"
 WM_SUB_KEYS = {"mini": "miniState", "Sub": "SubState"}
+
+# Key injected into the status dict to carry the energy total from the
+# separate energy-history API call.
+STATE_ENERGY_USAGE = "energyUsageWh"
+
+# How often (seconds) to call the energy-history API.  The data only
+# changes when a wash/dry cycle completes, so once per hour is plenty.
+ENERGY_POLL_INTERVAL = 3600
 
 POWER_STATUS_KEY = ["State", "state"]
 
@@ -131,6 +140,8 @@ class WMDevice(Device):
         self._remote_start_pressed = False
         self._power_on_available: bool = None
         self._initial_bit_start: bool = False
+        self._current_energy_wh: int | None = None
+        self._energy_supported: bool = True
 
     @cached_property
     def _state_power_off(self):
@@ -822,15 +833,75 @@ class WMDevice(Device):
             elif int(remaining_min) > 1:
                 self._is_cycle_finishing = False
 
+    async def get_energy_history(self) -> int | None:
+        """Fetch today's energy usage in Wh via the LG laundry energy service.
+
+        Returns total Wh for today, or None if the device/endpoint does not
+        support energy reporting.
+        """
+        if not self._energy_supported:
+            return None
+        today = date.today().strftime("%Y-%m-%d")
+        try:
+            result = await self._client.session.get_laundry_energy_history(
+                self._device_info.device_id,
+                today,
+                today,
+            )
+        except Exception as exc:
+            _LOGGER.debug(
+                "Laundry energy history not available for %s: %s",
+                self._device_info.device_id,
+                exc,
+            )
+            self._energy_supported = False
+            return None
+
+        if result is None:
+            _LOGGER.debug(
+                "Laundry energy history returned None for %s – raw response logged above",
+                self._device_info.device_id,
+            )
+            return None
+
+        _LOGGER.debug("Laundry energy history raw result: %s", result)
+        records = result if isinstance(result, list) else [result]
+        total_wh = sum(
+            int(rec.get("periodicEnergyData", 0))
+            for rec in records
+            if isinstance(rec, dict)
+        )
+        return total_wh
+
+    async def _get_device_info(self):
+        """Fetch energy data for ThinQ V1 devices (called by additional poll)."""
+        self._current_energy_wh = await self.get_energy_history()
+
+    async def _get_device_info_v2(self):
+        """Fetch energy data for ThinQ V2 devices (called by additional poll)."""
+        self._current_energy_wh = await self.get_energy_history()
+
     async def poll(self) -> WMStatus | None:
         """Poll the device's current state."""
 
         if not self._sub_key or not self._should_poll:
-            res = await self._device_poll(self._sub_device or WM_ROOT_DATA)
+            res = await self._device_poll(
+                self._sub_device or WM_ROOT_DATA,
+                additional_poll_interval_v1=ENERGY_POLL_INTERVAL,
+                additional_poll_interval_v2=ENERGY_POLL_INTERVAL,
+            )
+            # Inject energy before sharing the dict with the sub-key device
+            # so both WashTower sub-entities see the same value.
+            if res and self._current_energy_wh is not None:
+                res[STATE_ENERGY_USAGE] = self._current_energy_wh
             if self._subkey_device and self._should_poll:
                 self._subkey_device.update_internal_state(res)
         else:
             res = self._internal_state
+            # For V2 sub-key devices (WashTower) that poll independently,
+            # inject energy into their own result dict as well.
+            if res is not None and self._current_energy_wh is not None:
+                res[STATE_ENERGY_USAGE] = self._current_energy_wh
 
         if not res:
             self._stand_by = False
@@ -1194,6 +1265,14 @@ class WMStatus(DeviceStatus):
             status = StateOptions.OFF
         return self._update_feature(WashDeviceFeatures.STANDBY, status)
 
+    @property
+    def energy_usage(self):
+        """Return today's energy usage in Wh (from separate energy-history API)."""
+        value = self.to_int_or_none(self._data.get(STATE_ENERGY_USAGE))
+        if value is None:
+            return None
+        return self._update_feature(WashDeviceFeatures.ENERGY_USAGE, value, False)
+
     def _update_bit_features(self):
         """Update features related to bit status."""
         index = 1 if self.is_info_v2 else 0
@@ -1219,5 +1298,6 @@ class WMStatus(DeviceStatus):
             self.eco_hybrid_option_state,
             self.tubclean_count,
             self.standby_state,
+            self.energy_usage,
         ]
         self._update_bit_features()

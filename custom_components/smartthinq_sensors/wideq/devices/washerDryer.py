@@ -879,10 +879,13 @@ class WMDevice(Device):
 
         Called directly from poll() so it runs regardless of whether the
         device snapshot succeeds (avoids relying on _additional_poll).
-        Only the primary device (not sub_key devices) makes the API call;
-        sub_key devices read from _current_energy_wh set by the primary.
+        For WashTower, only the washer sub-device fetches energy (dryer
+        shares the same physical device, so one call is enough).
         """
         if self._sub_key:
+            return
+        # For complex devices (WashTower), only fetch on the washer side.
+        if self._sub_device and self._sub_device != "washer":
             return
         now = datetime.now(timezone.utc)
         if self._last_energy_poll is not None:

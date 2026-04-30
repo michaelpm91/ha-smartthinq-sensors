@@ -162,6 +162,7 @@ WASH_DEV_SENSORS: tuple[ThinQSensorEntityDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        value_fn=lambda x: x.energy_usage,
     ),
     ThinQSensorEntityDescription(
         key=WashDeviceFeatures.HALFLOAD,

@@ -24,7 +24,7 @@ from .const import (
     ATTR_TEMP_UNIT,
     DEFAULT_SENSOR,
 )
-from .wideq import WM_DEVICE_TYPES, DeviceType, StateOptions, TemperatureUnit
+from .wideq import WM_DEVICE_TYPES, DeviceType, StateOptions, TemperatureUnit, WashDeviceFeatures
 
 STATE_LOOKUP = {
     StateOptions.OFF: STATE_OFF,
@@ -222,6 +222,13 @@ class LGEWashDevice(LGEBaseDevice):
                     self._api.state.reservetime_hour, self._api.state.reservetime_min
                 )
         return self.format_time(None, None)
+
+    @property
+    def energy_usage(self):
+        """Return today's energy usage in Wh."""
+        if self._api.state:
+            return self._api.state.device_features.get(WashDeviceFeatures.ENERGY_USAGE)
+        return None
 
     @property
     def current_course(self):
